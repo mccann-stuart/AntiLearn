@@ -4,6 +4,10 @@
 
 ### Highlights
 
+- Fixed Canadian and American non-holiday public dates (religious observances, civic/local observances, optional/restricted holidays, half-days, and non-national Canadian regional/public-service entries) impacting leave planning, both during Calendarific/Tallyfy dataset builds and at browser runtime for cached datasets.
+- Applied Tallyfy `observed_date` shifts accurately for observed weekday holidays and kept cross-year observances out of mismatched year buckets.
+- Deduplicated shared date validation, location definitions, U.S. federal holiday calculation, and public-holiday filtering into `public/holiday_shared.js`, deduplicated internal helpers in `public/app.js`, consolidated `CALENDARIFIC_ENV_KEYS`, and extracted shared Worker Fetch API test polyfills.
+- Accepted and updated development dependencies (`jsdom` 31.3.0, `wrangler` 4.176.2), removed the obsolete `undici` downgrade override, removed the empty `process.env` file, and removed the unused Maven entry from `.github/dependabot.yml`.
 - Added a system-aware light and dark theme with an accessible, remembered manual toggle.
 - Hardened shared plan and localStorage ingestion by requiring real `YYYY-MM-DD` calendar dates plus integer allowance/year values before state is applied.
 - Preserved accessible share-button icon markup when the button temporarily changes to the copied state.
@@ -12,7 +16,7 @@
 
 ### Key PRs
 
-- Pending.
+- [#368](https://github.com/mccann-stuart/AntiLearn/pull/368) `Bump jsdom from 30.1.3 to 31.3.0`
 
 ## Week ending 2026-04-19
 

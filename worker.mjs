@@ -1,4 +1,5 @@
 import {
+    CALENDARIFIC_ENV_KEYS,
     assertCalendarificPublicationSafe,
     buildHolidayDataset as buildSharedHolidayDataset,
     redactUrl
@@ -15,15 +16,9 @@ const MANUAL_REFRESH_COOLDOWN_SECONDS = 600;
 const MAX_FETCH_ATTEMPTS = 3;
 const MAX_RETRY_DELAY_MS = 60000;
 const RETRY_BASE_DELAY_MS = 1000;
-const CALENDARIFIC_ENV_KEYS = [
-    'calendarific',
-    'CALENDARIFIC_API_KEY',
-    'CALENDARIFIC_KEY',
-    'CALENDARIFIC'
-];
 
 function getCacheControl(pathname) {
-    if (pathname.endsWith('app.js')) {
+    if (pathname.endsWith('app.js') || pathname.endsWith('holiday_shared.js')) {
         return 'public, max-age=0, must-revalidate';
     }
     if (pathname.endsWith('.css') || pathname.endsWith('.js')) {

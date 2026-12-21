@@ -1,7 +1,7 @@
 {
   "name": "app",
   "version": "1.0.0",
-  "description": "A simple web application to help you find the most efficient way to use your annual leave in the UK. This tool calculates the best time to book your vacation days to get the longest possible breaks by strategically combining them with bank holidays and weekends.",
+  "description": "A simple web application to help you find the most efficient way to use your annual leave. This tool calculates the best time to book your vacation days to get the longest possible breaks by strategically combining them with public holidays and weekends.",
   "main": "worker.mjs",
   "scripts": {
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
@@ -24,11 +24,6 @@
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "jsdom": "^31.3.0",
-    "wrangler": "^4.151.1"
-  },
-  "overrides": {
-    "miniflare": {
-      "undici": "8.12.2"
-    }
+    "wrangler": "^4.176.2"
   }
 }

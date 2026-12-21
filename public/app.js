@@ -5,6 +5,19 @@
 
 // --- STATE MANAGEMENT ---
 
+const HOLIDAY_SHARED = (typeof module !== 'undefined' && module.exports && typeof require === 'function')
+    ? require('./holiday_shared.js')
+    : (typeof globalThis !== 'undefined' ? globalThis.AntiLearnHolidayShared : null);
+
+const {
+    DATE_REGEX,
+    US_STATE_DEFINITIONS,
+    getUsFederalHolidays: getSharedUsFederalHolidays,
+    isLeapYear,
+    isPlanningPublicHoliday,
+    isValidISODateString
+} = HOLIDAY_SHARED;
+
 const MAX_CUSTOM_HOLIDAYS = 50;
 const MAX_BOOKED_DATES = 1000;
 
@@ -12,58 +25,14 @@ const WEEKEND_PRESETS = {
     'sat-sun': { label: 'Sat/Sun', days: [6, 0] },
     'fri-sat': { label: 'Fri/Sat', days: [5, 6] }
 };
-const US_STATE_LOCATION_DEFINITIONS = Object.freeze([
-    { code: 'AL', label: 'Alabama', value: 'us-alabama', key: 'US_AL' },
-    { code: 'AK', label: 'Alaska', value: 'us-alaska', key: 'US_AK' },
-    { code: 'AZ', label: 'Arizona', value: 'us-arizona', key: 'US_AZ' },
-    { code: 'AR', label: 'Arkansas', value: 'us-arkansas', key: 'US_AR' },
-    { code: 'CA', label: 'California', value: 'us-california', key: 'US_CA' },
-    { code: 'CO', label: 'Colorado', value: 'us-colorado', key: 'US_CO' },
-    { code: 'CT', label: 'Connecticut', value: 'us-connecticut', key: 'US_CT' },
-    { code: 'DE', label: 'Delaware', value: 'us-delaware', key: 'US_DE' },
-    { code: 'FL', label: 'Florida', value: 'us-florida', key: 'US_FL' },
-    { code: 'GA', label: 'Georgia', value: 'us-georgia', key: 'US_GA' },
-    { code: 'HI', label: 'Hawaii', value: 'us-hawaii', key: 'US_HI' },
-    { code: 'ID', label: 'Idaho', value: 'us-idaho', key: 'US_ID' },
-    { code: 'IL', label: 'Illinois', value: 'us-illinois', key: 'US_IL' },
-    { code: 'IN', label: 'Indiana', value: 'us-indiana', key: 'US_IN' },
-    { code: 'IA', label: 'Iowa', value: 'us-iowa', key: 'US_IA' },
-    { code: 'KS', label: 'Kansas', value: 'us-kansas', key: 'US_KS' },
-    { code: 'KY', label: 'Kentucky', value: 'us-kentucky', key: 'US_KY' },
-    { code: 'LA', label: 'Louisiana', value: 'us-louisiana', key: 'US_LA' },
-    { code: 'ME', label: 'Maine', value: 'us-maine', key: 'US_ME' },
-    { code: 'MD', label: 'Maryland', value: 'us-maryland', key: 'US_MD' },
-    { code: 'MA', label: 'Massachusetts', value: 'us-massachusetts', key: 'US_MA' },
-    { code: 'MI', label: 'Michigan', value: 'us-michigan', key: 'US_MI' },
-    { code: 'MN', label: 'Minnesota', value: 'us-minnesota', key: 'US_MN' },
-    { code: 'MS', label: 'Mississippi', value: 'us-mississippi', key: 'US_MS' },
-    { code: 'MO', label: 'Missouri', value: 'us-missouri', key: 'US_MO' },
-    { code: 'MT', label: 'Montana', value: 'us-montana', key: 'US_MT' },
-    { code: 'NE', label: 'Nebraska', value: 'us-nebraska', key: 'US_NE' },
-    { code: 'NV', label: 'Nevada', value: 'us-nevada', key: 'US_NV' },
-    { code: 'NH', label: 'New Hampshire', value: 'us-new-hampshire', key: 'US_NH' },
-    { code: 'NJ', label: 'New Jersey', value: 'us-new-jersey', key: 'US_NJ' },
-    { code: 'NM', label: 'New Mexico', value: 'us-new-mexico', key: 'US_NM' },
-    { code: 'NY', label: 'New York', value: 'us-new-york', key: 'US_NY' },
-    { code: 'NC', label: 'North Carolina', value: 'us-north-carolina', key: 'US_NC' },
-    { code: 'ND', label: 'North Dakota', value: 'us-north-dakota', key: 'US_ND' },
-    { code: 'OH', label: 'Ohio', value: 'us-ohio', key: 'US_OH' },
-    { code: 'OK', label: 'Oklahoma', value: 'us-oklahoma', key: 'US_OK' },
-    { code: 'OR', label: 'Oregon', value: 'us-oregon', key: 'US_OR' },
-    { code: 'PA', label: 'Pennsylvania', value: 'us-pennsylvania', key: 'US_PA' },
-    { code: 'RI', label: 'Rhode Island', value: 'us-rhode-island', key: 'US_RI' },
-    { code: 'SC', label: 'South Carolina', value: 'us-south-carolina', key: 'US_SC' },
-    { code: 'SD', label: 'South Dakota', value: 'us-south-dakota', key: 'US_SD' },
-    { code: 'TN', label: 'Tennessee', value: 'us-tennessee', key: 'US_TN' },
-    { code: 'TX', label: 'Texas', value: 'us-texas', key: 'US_TX' },
-    { code: 'UT', label: 'Utah', value: 'us-utah', key: 'US_UT' },
-    { code: 'VT', label: 'Vermont', value: 'us-vermont', key: 'US_VT' },
-    { code: 'VA', label: 'Virginia', value: 'us-virginia', key: 'US_VA' },
-    { code: 'WA', label: 'Washington', value: 'us-washington', key: 'US_WA' },
-    { code: 'WV', label: 'West Virginia', value: 'us-west-virginia', key: 'US_WV' },
-    { code: 'WI', label: 'Wisconsin', value: 'us-wisconsin', key: 'US_WI' },
-    { code: 'WY', label: 'Wyoming', value: 'us-wyoming', key: 'US_WY' }
-]);
+const US_STATE_LOCATION_DEFINITIONS = Object.freeze(
+    US_STATE_DEFINITIONS.map((state) => ({
+        code: state.code,
+        label: state.label,
+        value: `us-${state.label.toLowerCase().replace(/\s+/g, '-')}`,
+        key: `US_${state.code}`
+    }))
+);
 
 const LOCATION_METADATA = Object.freeze([
     {
@@ -200,23 +169,15 @@ const HOLIDAY_DATA_STORAGE_KEY = 'vacationMaximiserHolidayData';
 let holidayDataset = null;
 let holidayDatasetPromise = null;
 let holidayDatasetFromCache = false;
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 const MONTH_OFFSETS_NON_LEAP = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 const MONTH_OFFSETS_LEAP = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
 
-function isLeapYear(year) {
-    return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-}
-
-function isValidISODateString(dateStr) {
-    if (typeof dateStr !== 'string' || !DATE_REGEX.test(dateStr)) return false;
-    const year = (dateStr.charCodeAt(0) - 48) * 1000 + (dateStr.charCodeAt(1) - 48) * 100 + (dateStr.charCodeAt(2) - 48) * 10 + (dateStr.charCodeAt(3) - 48);
+function getDayOfYearIndex(dateStr, year, isLeap = isLeapYear(year)) {
     const month = (dateStr.charCodeAt(5) - 48) * 10 + (dateStr.charCodeAt(6) - 48);
     const day = (dateStr.charCodeAt(8) - 48) * 10 + (dateStr.charCodeAt(9) - 48);
-    if (year < 1000 || month < 1 || month > 12 || day < 1) return false;
-    const monthLengths = [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    return day <= monthLengths[month - 1];
+    const offsets = isLeap ? MONTH_OFFSETS_LEAP : MONTH_OFFSETS_NON_LEAP;
+    return offsets[month - 1] + day - 1;
 }
 
 function isValidAllowance(value) {
@@ -787,79 +748,34 @@ function isUSLocation(location) {
     return Boolean(config && config.countryCode === 'US');
 }
 
-function toUTCISOString(date) {
-    return date.toISOString().slice(0, 10);
-}
-
-function getUSObservedDate(year, month, day) {
-    const date = new Date(Date.UTC(year, month, day));
-    const dayOfWeek = date.getUTCDay();
-
-    if (dayOfWeek === 6) {
-        date.setUTCDate(date.getUTCDate() - 1);
-    } else if (dayOfWeek === 0) {
-        date.setUTCDate(date.getUTCDate() + 1);
-    }
-
-    return date;
-}
-
-function getUSNthWeekdayOfMonth(year, month, dayOfWeek, occurrence) {
-    const firstDay = new Date(Date.UTC(year, month, 1));
-    const offset = (dayOfWeek - firstDay.getUTCDay() + 7) % 7;
-    return new Date(Date.UTC(year, month, 1 + offset + ((occurrence - 1) * 7)));
-}
-
-function getUSLastWeekdayOfMonth(year, month, dayOfWeek) {
-    const lastDay = new Date(Date.UTC(year, month + 1, 0));
-    const offset = (lastDay.getUTCDay() - dayOfWeek + 7) % 7;
-    lastDay.setUTCDate(lastDay.getUTCDate() - offset);
-    return lastDay;
-}
-
-function createUSFederalHoliday(date, name) {
-    return { date: toUTCISOString(date), name };
-}
-
 /**
  * Returns observed U.S. federal holidays that fall within a calendar year.
- * Keep this browser fallback aligned with lib/us_federal_holidays.mjs so a
- * stale or empty KV entry cannot remove the shared federal baseline.
+ * Delegates to public/holiday_shared.js so the browser fallback and dataset
+ * builder always stay aligned.
  */
 function getUSFederalHolidays(year) {
-    const candidates = [
-        createUSFederalHoliday(getUSObservedDate(year, 0, 1), "New Year's Day"),
-        createUSFederalHoliday(getUSNthWeekdayOfMonth(year, 0, 1, 3), 'Birthday of Martin Luther King, Jr.'),
-        createUSFederalHoliday(getUSNthWeekdayOfMonth(year, 1, 1, 3), "Washington's Birthday"),
-        createUSFederalHoliday(getUSLastWeekdayOfMonth(year, 4, 1), 'Memorial Day'),
-        createUSFederalHoliday(getUSObservedDate(year, 5, 19), 'Juneteenth National Independence Day'),
-        createUSFederalHoliday(getUSObservedDate(year, 6, 4), 'Independence Day'),
-        createUSFederalHoliday(getUSNthWeekdayOfMonth(year, 8, 1, 1), 'Labor Day'),
-        createUSFederalHoliday(getUSNthWeekdayOfMonth(year, 9, 1, 2), 'Columbus Day'),
-        createUSFederalHoliday(getUSObservedDate(year, 10, 11), 'Veterans Day'),
-        createUSFederalHoliday(getUSNthWeekdayOfMonth(year, 10, 4, 4), 'Thanksgiving Day'),
-        createUSFederalHoliday(getUSObservedDate(year, 11, 25), 'Christmas Day'),
-        createUSFederalHoliday(getUSObservedDate(year + 1, 0, 1), "New Year's Day")
-    ];
-    const yearPrefix = `${year}-`;
+    return getSharedUsFederalHolidays(year).map(({ date, name }) => ({ date, name }));
+}
 
-    return candidates
-        .filter(holiday => holiday.date.startsWith(yearPrefix))
-        .sort((a, b) => a.date.localeCompare(b.date));
+function getDatasetProviderHolidays(year, location) {
+    const config = getLocationConfig(location);
+    const years = getDatasetLocationYears(location);
+    const list = years ? years[String(year)] : null;
+    if (!config || !Array.isArray(list)) return [];
+
+    const scope = config.datasetKey === config.countryCode ? 'national' : 'local';
+    return list
+        .filter((item) =>
+            item &&
+            typeof item.date === 'string' && isValidISODateString(item.date) &&
+            typeof item.name === 'string' &&
+            isPlanningPublicHoliday(item, { countryCode: config.countryCode, scope })
+        )
+        .map((item) => ({ date: item.date, name: item.name }));
 }
 
 function getDatasetHolidays(year, location) {
-    const years = getDatasetLocationYears(location);
-    const list = years ? years[String(year)] : null;
-    const providerHolidays = Array.isArray(list)
-        ? list
-            .filter(item =>
-                item &&
-                typeof item.date === 'string' && DATE_REGEX.test(item.date) &&
-                typeof item.name === 'string'
-            )
-            .map(item => ({ date: item.date, name: item.name }))
-        : [];
+    const providerHolidays = getDatasetProviderHolidays(year, location);
     const fallbackHolidays = isUSLocation(location) ? getUSFederalHolidays(year) : [];
 
     if (providerHolidays.length === 0 && fallbackHolidays.length === 0) {
@@ -867,14 +783,13 @@ function getDatasetHolidays(year, location) {
         return [];
     }
 
-    const holidaysByDate = new Map(fallbackHolidays.map(holiday => [holiday.date, holiday]));
-    providerHolidays.forEach(holiday => holidaysByDate.set(holiday.date, holiday));
+    const holidaysByDate = new Map(fallbackHolidays.map((holiday) => [holiday.date, holiday]));
+    providerHolidays.forEach((holiday) => holidaysByDate.set(holiday.date, holiday));
     return Array.from(holidaysByDate.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function hasDatasetHolidayDataForYear(location, year) {
-    const years = getDatasetLocationYears(location);
-    return Boolean(years && Array.isArray(years[String(year)]) && years[String(year)].length > 0);
+    return getDatasetProviderHolidays(year, location).length > 0;
 }
 
 function hasHolidayDataForYear(location, year) {
@@ -1159,23 +1074,28 @@ function getUKHolidays(year, region) {
     // 11 & 12. Christmas & Boxing Day - ALL
     holidays.push(...getChristmasHolidays(year));
 
-    // Merge Custom Holidays
+    return mergeCustomHolidays(holidays, region);
+}
+
+/**
+ * Merges custom holidays for a location into a holiday list without duplicating dates.
+ */
+function mergeCustomHolidays(holidays, region) {
     const customHolidays = getCustomHolidaysForLocation(region);
-    if (customHolidays.length > 0) {
-        // Bolt Optimization: Replace map and forEach with native for loops to avoid intermediate array allocation
-        const existingDates = new Set();
-        for (let i = 0; i < holidays.length; i++) {
-            existingDates.add(holidays[i].date);
-        }
-        for (let i = 0; i < customHolidays.length; i++) {
-            const h = customHolidays[i];
-            if (!existingDates.has(h.date)) {
-                holidays.push(h);
-                existingDates.add(h.date);
-            }
+    if (customHolidays.length === 0) return holidays;
+
+    // Bolt Optimization: Replace map and forEach with native for loops to avoid intermediate array allocation
+    const existingDates = new Set();
+    for (let i = 0; i < holidays.length; i++) {
+        existingDates.add(holidays[i].date);
+    }
+    for (let i = 0; i < customHolidays.length; i++) {
+        const h = customHolidays[i];
+        if (!existingDates.has(h.date)) {
+            holidays.push(h);
+            existingDates.add(h.date);
         }
     }
-
     return holidays;
 }
 
@@ -1189,16 +1109,20 @@ let cachedHolidaysCustomCount = null;
 let cachedHolidaysDatasetKey = null;
 let cachedHolidaysResult = null;
 
-/**
- * Clears the holidays cache and its associated fast-path cache.
- */
-function clearHolidaysCache() {
-    holidaysCache.clear();
+function resetFastPathHolidaysCache() {
     cachedHolidaysYear = null;
     cachedHolidaysRegion = null;
     cachedHolidaysCustomCount = null;
     cachedHolidaysDatasetKey = null;
     cachedHolidaysResult = null;
+}
+
+/**
+ * Clears the holidays cache and its associated fast-path cache.
+ */
+function clearHolidaysCache() {
+    holidaysCache.clear();
+    resetFastPathHolidaysCache();
 }
 // Cache per-date insights (efficiency + bridge) using integer indexing within a year
 // Map<year, Array<{efficiency, totalDaysOff, bridge}>>
@@ -1236,11 +1160,7 @@ function invalidateInsightCaches() {
     analyzedPlanCache = null;
 
     // Also clear the fast-path cache
-    cachedHolidaysYear = null;
-    cachedHolidaysRegion = null;
-    cachedHolidaysCustomCount = null;
-    cachedHolidaysDatasetKey = null;
-    cachedHolidaysResult = null;
+    resetFastPathHolidaysCache();
 }
 
 /**
@@ -1330,7 +1250,6 @@ function ensureBookedDaysIndices(year) {
 
     // Ensure dayTypeCache is ready so we have the start timestamp
     ensureDayTypeCache(year);
-    const cache = dayTypeCache.get(year);
 
     // Bolt Optimization: Replace slow Date allocation with integer math for leap year check (~60x faster)
     const isLeap = isLeapYear(year);
@@ -1345,14 +1264,10 @@ function ensureBookedDaysIndices(year) {
     bookedDates.forEach(dateStr => {
         // Simple check if dateStr belongs to year
         if (dateStr.startsWith(String(year))) {
-             // Calculate index
-             const m = (dateStr.charCodeAt(5) - 48) * 10 + (dateStr.charCodeAt(6) - 48);
-             const d = (dateStr.charCodeAt(8) - 48) * 10 + (dateStr.charCodeAt(9) - 48);
-             const offsets = isLeap ? MONTH_OFFSETS_LEAP : MONTH_OFFSETS_NON_LEAP;
-             const idx = offsets[m - 1] + d - 1;
-             if (idx >= 0 && idx < daysCount) {
-                 bookedDaysIndices[idx] = 1;
-             }
+            const idx = getDayOfYearIndex(dateStr, year, isLeap);
+            if (idx >= 0 && idx < daysCount) {
+                bookedDaysIndices[idx] = 1;
+            }
         }
     });
 }
@@ -1379,26 +1294,9 @@ function getHolidaysForYear(year, region) {
 
     const key = `${year}-${region}-${customCount}-${datasetKey}`; // Simple cache bust on custom change
     if (!holidaysCache.has(key)) {
-        let holidays = [];
-        if (isDatasetLocation(region)) {
-            holidays = getDatasetHolidays(year, region);
-            const customHolidays = getCustomHolidaysForLocation(region);
-            if (customHolidays.length > 0) {
-                const existingDates = new Set();
-                for (let i = 0; i < holidays.length; i++) {
-                    existingDates.add(holidays[i].date);
-                }
-                for (let i = 0; i < customHolidays.length; i++) {
-                    const h = customHolidays[i];
-                    if (!existingDates.has(h.date)) {
-                        holidays.push(h);
-                        existingDates.add(h.date);
-                    }
-                }
-            }
-        } else {
-            holidays = getUKHolidays(year, region);
-        }
+        const holidays = isDatasetLocation(region)
+            ? mergeCustomHolidays(getDatasetHolidays(year, region), region)
+            : getUKHolidays(year, region);
         const lookup = new Map();
         for (let i = 0; i < holidays.length; i++) {
             const h = holidays[i];
@@ -1466,10 +1364,7 @@ function getDayType(date, dateStr = null) {
     if (cache) {
         let dayIndex;
         if (dateStr && dateStr.length === 10) {
-            const m = (dateStr.charCodeAt(5) - 48) * 10 + (dateStr.charCodeAt(6) - 48);
-            const d = (dateStr.charCodeAt(8) - 48) * 10 + (dateStr.charCodeAt(9) - 48);
-            const offsets = isLeapYear(year) ? MONTH_OFFSETS_LEAP : MONTH_OFFSETS_NON_LEAP;
-            dayIndex = offsets[m - 1] + d - 1;
+            dayIndex = getDayOfYearIndex(dateStr, year);
         } else {
             const diff = date.getTime() - cache.startTs;
             // Use Math.round to handle potential DST shifts (usually 1 hour)
@@ -1546,10 +1441,7 @@ function getDayInsight(date, dateStr = null) {
 
         let idx;
         if (dateStr && dateStr.length === 10) {
-            const m = (dateStr.charCodeAt(5) - 48) * 10 + (dateStr.charCodeAt(6) - 48);
-            const d = (dateStr.charCodeAt(8) - 48) * 10 + (dateStr.charCodeAt(9) - 48);
-            const offsets = isLeapYear(year) ? MONTH_OFFSETS_LEAP : MONTH_OFFSETS_NON_LEAP;
-            idx = offsets[m - 1] + d - 1;
+            idx = getDayOfYearIndex(dateStr, year);
         } else {
             const diff = date.getTime() - cache.startTs;
             // Use Math.round to handle potential DST shifts (usually 1 hour)
@@ -1703,65 +1595,6 @@ function calculateInsightByIndex(startIdx, year) {
         efficiency: totalDaysOff, // leaveDaysUsed is 1
         totalDaysOff: totalDaysOff,
         bridge: bridge
-    };
-}
-
-/**
- * Optimized version of calculateContinuousLeave using integer indices.
- * @param {number} startIdx Index of the start day (0 = Jan 1).
- * @param {number} leaveDaysToUse Number of leave days to add.
- * @param {Uint8Array} isOffArray Array where 1=off, 0=workday.
- * @param {number} year The year (for boundary dates).
- */
-function calculateContinuousLeaveByIndex(startIdx, leaveDaysToUse, isOffArray, year) {
-    let currentIdx = startIdx;
-    let daysCounted = 0;
-
-    // Find first bookable workday (skip existing off days)
-    while (isOffByIndex(currentIdx, isOffArray, year)) {
-        currentIdx++;
-    }
-
-    // Expand to consume allowance
-    const firstBookedIdx = currentIdx;
-    let lastBookedIdx = currentIdx;
-
-    while (daysCounted < leaveDaysToUse) {
-        if (!isOffByIndex(currentIdx, isOffArray, year)) {
-            daysCounted++;
-            lastBookedIdx = currentIdx;
-        }
-        currentIdx++;
-    }
-
-    // Expand backwards
-    let rangeStartIdx = firstBookedIdx;
-    while (true) {
-        if (!isOffByIndex(rangeStartIdx - 1, isOffArray, year)) {
-            break;
-        }
-        rangeStartIdx--;
-    }
-
-    // Expand forwards
-    let rangeEndIdx = lastBookedIdx;
-    while (true) {
-        if (!isOffByIndex(rangeEndIdx + 1, isOffArray, year)) {
-            break;
-        }
-        rangeEndIdx++;
-    }
-
-    const totalDaysOff = rangeEndIdx - rangeStartIdx + 1;
-
-    return {
-        startIdx: rangeStartIdx,
-        endIdx: rangeEndIdx,
-        startDate: rangeStartIdx, // for findBestCombination sorting
-        endDate: rangeEndIdx,     // for findBestCombination overlap check
-        leaveDaysUsed: leaveDaysToUse,
-        totalDaysOff: totalDaysOff,
-        efficiency: totalDaysOff / leaveDaysToUse
     };
 }
 
@@ -2266,13 +2099,6 @@ function findOptimalPlan(year, allowance) {
 
     optimalPlanCache.set(cacheKey, result);
     return result;
-}
-
-/**
- * Checks if two leave blocks overlap.
- */
-function overlap(b1, b2) {
-    return b1.startDate <= b2.endDate && b1.endDate >= b2.startDate;
 }
 
 // --- CALENDAR EXPORT ---
@@ -3231,19 +3057,23 @@ function toggleDateBooking(dateStr) {
     saveState();
 }
 
+function activateDayElement(el) {
+    const dateStr = el.dataset.date;
+    const dateObj = el._dateObj || parseISODateString(dateStr);
+    if (dateStr) {
+        if (getDayType(dateObj, dateStr) === 'workday') {
+            toggleDateBooking(dateStr);
+        } else if (el.title) {
+            showToast(el.title, 'info');
+        }
+    }
+}
+
 /**
  * Shared event handler for clicking a day element.
  */
 function handleDayClick(e) {
-    const dateStr = e.currentTarget.dataset.date;
-    const dateObj = e.currentTarget._dateObj || parseISODateString(dateStr);
-    if (dateStr) {
-        if (getDayType(dateObj, dateStr) === 'workday') {
-            toggleDateBooking(dateStr);
-        } else if (e.currentTarget.title) {
-            showToast(e.currentTarget.title, 'info');
-        }
-    }
+    activateDayElement(e.currentTarget);
 }
 
 /**
@@ -3252,15 +3082,7 @@ function handleDayClick(e) {
 function handleDayKeyDown(e) {
     if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault(); // Prevent scrolling on Space
-        const dateStr = e.currentTarget.dataset.date;
-        const dateObj = e.currentTarget._dateObj || parseISODateString(dateStr);
-        if (dateStr) {
-            if (getDayType(dateObj, dateStr) === 'workday') {
-                toggleDateBooking(dateStr);
-            } else if (e.currentTarget.title) {
-                showToast(e.currentTarget.title, 'info');
-            }
-        }
+        activateDayElement(e.currentTarget);
     }
 }
 
@@ -3302,12 +3124,7 @@ function renderCalendar() {
 
     const fragment = document.createDocumentFragment();
 
-    const months = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ];
-
-    months.forEach((monthName, monthIndex) => {
+    MONTHS.forEach((monthName, monthIndex) => {
         const monthDiv = document.createElement('div');
         monthDiv.className = 'month';
 
@@ -3482,12 +3299,9 @@ if (typeof module !== 'undefined' && module.exports) {
         toggleDateBooking,
         handleDayClick,
         handleDayKeyDown,
-        handleHolidayDatasetRefreshShortcut
+        handleHolidayDatasetRefreshShortcut,
+        generateAllCandidates,
+        selectTopCandidates,
+        findBestCombination
     };
-}
-
-if (typeof module !== 'undefined' && module.exports) {
-    module.exports.generateAllCandidates = generateAllCandidates;
-    module.exports.selectTopCandidates = selectTopCandidates;
-    module.exports.findBestCombination = findBestCombination;
 }

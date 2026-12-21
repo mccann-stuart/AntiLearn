@@ -333,6 +333,86 @@ describe('Holiday Calculations', () => {
 
         setHolidayDatasetForTests(null);
     });
+
+    test('Ignores Canadian and American non-holiday public dates in cached or legacy datasets during planning', () => {
+        const dataset = {
+            updatedAt: '2026-04-01',
+            locations: {
+                CA: {
+                    name: 'Canada',
+                    years: {
+                        '2026': [
+                            { date: '2026-02-02', name: 'Groundhog Day', type: 'Observance', source: 'calendarific' },
+                            { date: '2026-02-16', name: 'Family Day', type: 'Common local holiday', source: 'calendarific' },
+                            { date: '2026-02-18', name: 'Ash Wednesday', type: 'Christian', source: 'calendarific' },
+                            { date: '2026-03-20', name: 'Eid ul Fitr (Provisional)', type: 'Muslim', source: 'calendarific' },
+                            { date: '2026-04-03', name: 'Good Friday', type: 'National holiday', source: 'calendarific' },
+                            { date: '2026-04-06', name: 'Easter Monday (Public Service)', type: 'National holiday', source: 'calendarific' },
+                            { date: '2026-07-01', name: 'Canada Day', type: 'National holiday', source: 'calendarific' }
+                        ]
+                    }
+                },
+                'US-CA': {
+                    name: 'California',
+                    years: {
+                        '2026': [
+                            { date: '2026-02-04', name: 'Rosa Parks Day', type: 'Local observance', source: 'calendarific' },
+                            { date: '2026-02-18', name: 'Ash Wednesday', type: 'Christian', source: 'calendarific' },
+                            { date: '2026-03-31', name: 'Cesar Chavez Day', type: 'Local holiday', source: 'calendarific' },
+                            { date: '2026-04-03', name: 'Good Friday (half day)', type: 'Local holiday', source: 'calendarific' },
+                            { date: '2026-05-22', name: 'Harvey Milk Day', type: 'Local observance', source: 'calendarific' },
+                            { date: '2026-09-21', name: 'Yom Kippur', type: 'Hebrew', source: 'calendarific' }
+                        ]
+                    }
+                },
+                QA: {
+                    name: 'Qatar',
+                    years: {
+                        '2026': [
+                            { date: '2026-03-20', name: 'Eid al-Fitr', type: 'Muslim', source: 'calendarific' }
+                        ]
+                    }
+                }
+            }
+        };
+
+        setHolidayDatasetForTests(dataset);
+
+        setTestState(2026, REGIONS.CANADA, []);
+        expect(isHoliday(new Date(2026, 3, 3))).toBe(true);   // Good Friday
+        expect(isHoliday(new Date(2026, 6, 1))).toBe(true);   // Canada Day
+        expect(isHoliday(new Date(2026, 1, 2))).toBe(false);  // Groundhog Day
+        expect(isHoliday(new Date(2026, 1, 16))).toBe(false); // Provincial Family Day
+        expect(isHoliday(new Date(2026, 1, 18))).toBe(false); // Ash Wednesday
+        expect(isHoliday(new Date(2026, 2, 20))).toBe(false); // Eid observance
+        expect(isHoliday(new Date(2026, 3, 6))).toBe(false);  // Public Service Easter Monday
+
+        // Booking Thu Feb 19 in Canada should NOT merge with Ash Wednesday (Feb 18) as a free holiday
+        const canadaBlock = calculateContinuousLeave(new Date(2026, 1, 19), 1);
+        expect(toLocalISOString(canadaBlock.startDate)).toBe('2026-02-19');
+        expect(canadaBlock.totalDaysOff).toBe(1);
+
+        setTestState(2026, REGIONS.US_CA, []);
+        expect(isHoliday(new Date(2026, 2, 31))).toBe(true);  // Cesar Chavez Day (State holiday)
+        expect(isHoliday(new Date(2026, 6, 3))).toBe(true);   // Observed Independence Day (federal fallback)
+        expect(isHoliday(new Date(2026, 1, 4))).toBe(false);  // Rosa Parks Day (Local observance)
+        expect(isHoliday(new Date(2026, 1, 18))).toBe(false); // Ash Wednesday
+        expect(isHoliday(new Date(2026, 3, 3))).toBe(false);  // Good Friday (half day)
+        expect(isHoliday(new Date(2026, 4, 22))).toBe(false); // Harvey Milk Day (Local observance)
+        expect(isHoliday(new Date(2026, 8, 21))).toBe(false); // Yom Kippur
+
+        // Booking Thu May 21 in California should NOT treat Harvey Milk Day (Fri May 22) as a public holiday
+        const caBlock = calculateContinuousLeave(new Date(2026, 4, 21), 1);
+        expect(toLocalISOString(caBlock.startDate)).toBe('2026-05-21');
+        expect(toLocalISOString(caBlock.endDate)).toBe('2026-05-21');
+        expect(caBlock.totalDaysOff).toBe(1);
+
+        // Gulf religious holidays remain intact
+        setTestState(2026, REGIONS.QATAR, []);
+        expect(isHoliday(new Date(2026, 2, 20))).toBe(true);
+
+        setHolidayDatasetForTests(null);
+    });
 });
 
 describe('Optimization Logic', () => {

@@ -439,4 +439,181 @@ describe('update_holidays.mjs', () => {
             expect.objectContaining({ date: '2027-12-31', name: "New Year's Day" })
         ]));
     });
+
+    test('buildHolidayDataset excludes Canadian and U.S. non-holiday observances and religious dates while preserving Gulf religious holidays', async () => {
+        const year = 2026;
+        const requestedTypes = {};
+
+        const fetchJsonMock = jest.fn(async (urlString) => {
+            const url = new URL(urlString);
+
+            if (url.hostname === 'calendarific.com') {
+                const countryCode = url.searchParams.get('country');
+                const location = url.searchParams.get('location') || '';
+                const typeParam = url.searchParams.get('type');
+                requestedTypes[location || countryCode] = typeParam;
+
+                if (countryCode === 'QA') {
+                    return {
+                        response: {
+                            holidays: [
+                                { date: { iso: `${year}-03-20` }, name: 'Eid al-Fitr', type: ['Muslim'], primary_type: 'Muslim' }
+                            ]
+                        }
+                    };
+                }
+
+                if (countryCode === 'CA') {
+                    return {
+                        response: {
+                            holidays: [
+                                { date: { iso: `${year}-02-02` }, name: 'Groundhog Day', type: ['Observance'], primary_type: 'Observance', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-02-16` }, name: 'Family Day', type: ['Common local holiday'], primary_type: 'Common local holiday', locations: 'ON, BC, AB', states: [{ abbrev: 'ON' }] },
+                                { date: { iso: `${year}-02-18` }, name: 'Ash Wednesday', type: ['Christian'], primary_type: 'Christian', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-04-03` }, name: 'Good Friday', type: ['Christian', 'National holiday'], primary_type: 'Statutory Holiday', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-04-06` }, name: 'Easter Monday (Federal Public Service)', type: ['National holiday'], primary_type: 'National holiday', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-07-01` }, name: 'Canada Day', type: ['National holiday'], primary_type: 'National holiday', locations: 'All', states: 'All' }
+                            ]
+                        }
+                    };
+                }
+
+                if (countryCode === 'US' && !location) {
+                    return {
+                        response: {
+                            holidays: [
+                                { date: { iso: `${year}-02-18` }, name: 'Ash Wednesday', type: ['Christian'], primary_type: 'Christian', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-04-15` }, name: 'Tax Day', type: ['Observance'], primary_type: 'Observance', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-09-21` }, name: 'Yom Kippur', type: ['Hebrew'], primary_type: 'Hebrew', locations: 'All', states: 'All' },
+                                { date: { iso: `${year}-12-25` }, name: 'Christmas Day', type: ['Christian', 'National holiday'], primary_type: 'Federal Holiday', locations: 'All', states: 'All' }
+                            ]
+                        }
+                    };
+                }
+
+                if (countryCode === 'US' && location === 'us-ca') {
+                    return {
+                        response: {
+                            holidays: [
+                                { date: { iso: `${year}-02-04` }, name: 'Rosa Parks Day', type: ['Local observance'], primary_type: 'Local observance' },
+                                { date: { iso: `${year}-03-31` }, name: 'Cesar Chavez Day', type: ['Local holiday'], primary_type: 'State holiday' },
+                                { date: { iso: `${year}-04-03` }, name: 'Good Friday (half day)', type: ['Local holiday'], primary_type: 'Half-day' },
+                                { date: { iso: `${year}-05-22` }, name: 'Harvey Milk Day', type: ['Local observance'], primary_type: 'Local observance' }
+                            ]
+                        }
+                    };
+                }
+
+                if (countryCode === 'US' && location === 'us-tx') {
+                    return {
+                        response: {
+                            holidays: [
+                                { date: { iso: `${year}-03-31` }, name: 'Cesar Chavez Day', type: ['Local holiday'], primary_type: 'Optional holiday' },
+                                { date: { iso: `${year}-04-03` }, name: 'Good Friday', type: ['Christian', 'Local holiday'], primary_type: 'State holiday' }
+                            ]
+                        }
+                    };
+                }
+
+                return { response: { holidays: [] } };
+            }
+
+            if (url.hostname === 'tallyfy.com') {
+                if (url.pathname.endsWith(`/US/${year}.json`)) {
+                    return {
+                        holidays: [
+                            {
+                                date: `${year}-07-04`,
+                                observed_date: `${year}-07-03`,
+                                is_observed_shifted: true,
+                                name: 'Independence Day',
+                                type: 'national'
+                            }
+                        ]
+                    };
+                }
+                return { holidays: [] };
+            }
+
+            throw new Error(`Unexpected URL: ${urlString}`);
+        });
+
+        const dataset = await buildHolidayDataset({
+            fetchJson: fetchJsonMock,
+            apiKey: 'secret-api-key-123',
+            logger: console,
+            years: [year]
+        });
+
+        expect(requestedTypes.QA).toBe('national,religious');
+        expect(requestedTypes.CA).toBe('national');
+        expect(requestedTypes.US).toBe('national');
+        expect(requestedTypes['us-ca']).toBe('local');
+        expect(requestedTypes['us-tx']).toBe('local');
+
+        expect(dataset.locations.QA.years[String(year)]).toEqual([
+            expect.objectContaining({ date: `${year}-03-20`, name: 'Eid al-Fitr', type: 'Muslim' })
+        ]);
+
+        const canadaHolidays = dataset.locations.CA.years[String(year)];
+        expect(canadaHolidays.map((h) => h.date)).toEqual([`${year}-04-03`, `${year}-07-01`]);
+        expect(canadaHolidays.find((h) => h.date === `${year}-04-03`).type).toBe('National holiday');
+
+        const californiaHolidays = dataset.locations['US-CA'].years[String(year)];
+        const californiaDates = californiaHolidays.map((h) => h.date);
+        expect(californiaDates).toContain(`${year}-03-31`);
+        expect(californiaDates).toContain(`${year}-07-03`);
+        expect(californiaDates).toContain(`${year}-12-25`);
+        expect(californiaDates).not.toContain(`${year}-02-04`);
+        expect(californiaDates).not.toContain(`${year}-02-18`);
+        expect(californiaDates).not.toContain(`${year}-04-03`);
+        expect(californiaDates).not.toContain(`${year}-04-15`);
+        expect(californiaDates).not.toContain(`${year}-05-22`);
+        expect(californiaDates).not.toContain(`${year}-07-04`);
+        expect(californiaDates).not.toContain(`${year}-09-21`);
+        expect(californiaHolidays.find((h) => h.date === `${year}-12-25`).type).toBe('National holiday');
+
+        const texasHolidays = dataset.locations['US-TX'].years[String(year)];
+        const texasDates = texasHolidays.map((h) => h.date);
+        expect(texasDates).toContain(`${year}-04-03`);
+        expect(texasDates).not.toContain(`${year}-03-31`);
+        expect(texasHolidays.find((h) => h.date === `${year}-04-03`).type).toBe('Local holiday');
+    });
+
+    test('normalizeTallyfy uses observed_date when shifted and filters cross-year dates for the requested year', () => {
+        const normalized2027 = normalizeTallyfy([
+            {
+                date: '2027-12-25',
+                observed_date: '2027-12-27',
+                is_observed_shifted: true,
+                name: 'Christmas Day',
+                type: 'national'
+            }
+        ], { countryCode: 'CA', scope: 'national', year: 2027 });
+
+        expect(normalized2027).toEqual([
+            { date: '2027-12-27', name: 'Christmas Day', type: 'national', source: 'tallyfy' }
+        ]);
+
+        const normalized2028 = normalizeTallyfy([
+            {
+                date: '2028-01-01',
+                observed_date: '2027-12-31',
+                is_observed_shifted: true,
+                name: "New Year's Day",
+                type: 'national'
+            },
+            {
+                date: '2028-01-17',
+                observed_date: '2028-01-17',
+                is_observed_shifted: false,
+                name: 'Martin Luther King Jr. Day',
+                type: 'national'
+            }
+        ], { countryCode: 'US', scope: 'national', year: 2028 });
+
+        expect(normalized2028).toEqual([
+            { date: '2028-01-17', name: 'Martin Luther King Jr. Day', type: 'national', source: 'tallyfy' }
+        ]);
+    });
 });
