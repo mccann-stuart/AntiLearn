@@ -5,6 +5,7 @@ import path from 'path';
 import https from 'https';
 import { fileURLToPath } from 'url';
 import {
+    CALENDARIFIC_ENV_KEYS,
     assertCalendarificPublicationSafe,
     buildHolidayDataset as buildSharedHolidayDataset,
     fetchCalendarificHolidays as fetchCalendarificHolidaysFromBuilder,
@@ -19,12 +20,6 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const CALENDARIFIC_ENV_KEYS = [
-    'calendarific',
-    'CALENDARIFIC_API_KEY',
-    'CALENDARIFIC_KEY',
-    'CALENDARIFIC'
-];
 const REQUIRE_CALENDARIFIC_FLAG = '--require-calendarific';
 const OUTPUT_PATH = path.join(__dirname, '..', '.wrangler', 'holidays.json');
 const DEV_VARS_PATH = path.join(__dirname, '..', '.dev.vars');

@@ -2,12 +2,13 @@
 
 This document outlines the strategic plan for the next major development epics to enhance the UK Vacation Maximiser application.
 
-## Status Summary (as of 2026-04-20)
+## Status Summary (as of 2026-12-21)
 
-*   Implemented: regional holidays (England & Wales, Scotland, Northern Ireland), dataset-backed holidays for Qatar/UAE/Saudi Arabia/Canada and all 50 U.S. states, custom holidays, localStorage persistence, iCal export, heatmap/bridge-day insights, year-over-year comparison, and shareable plan links.
+*   Implemented: regional holidays (England & Wales, Scotland, Northern Ireland), dataset-backed holidays for Qatar/UAE/Saudi Arabia/Canada and all 50 U.S. states (with strict public-holiday filtering for Canadian and U.S. locations), custom holidays, localStorage persistence, iCal export, heatmap/bridge-day insights, year-over-year comparison, and shareable plan links.
+*   Codebase consolidation: shared holiday, date, location, and North American public-holiday filtering logic lives in `public/holiday_shared.js`, with unused helpers and duplicated Worker test polyfills removed.
 *   Security hardening: share/localStorage payloads reject impossible dates, fractional allowances, and fractional years before they can affect optimizer, stats, or export output.
 *   UI polish: copied share-button states keep emoji hidden from assistive names, compact allowance display supports three-digit values, and the custom holiday panel now aligns with the main content width.
-*   Tests: Jest suite covers application logic, dataset building, worker configuration, security headers, XSS prevention, plan decoding, and share-button accessibility behavior.
+*   Tests: Jest suite covers application logic, dataset building, North American non-holiday filtering, worker configuration, security headers, XSS prevention, plan decoding, and share-button accessibility behavior.
 *   Pending: half-day leave, custom work schedules, school holidays overlay, and accent colour customization.
 
 ## Epic 1: Regional Support & Customization (Completed)

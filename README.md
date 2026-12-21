@@ -17,11 +17,12 @@ A simple web application to help you find the most efficient way to use your ann
 *   **Share Your Plan**: Generate a unique link to share your optimized leave schedule with others.
 *   **Light and Dark Themes**: Follows your system appearance by default, with a remembered manual toggle.
 
-## Status (as of 2026-04-20)
+## Status (as of 2026-12-21)
 
 *   Core optimizer, multi-location holiday logic, custom holidays, export, heatmap, year-over-year insights, shareable plans, and system-aware themes are implemented.
-*   Frontend is static in `public/` and runs without a backend.
+*   Frontend is static in `public/` and runs without a backend; shared date, location, U.S. federal holiday, and North American public-holiday filtering logic lives in `public/holiday_shared.js` and is reused by `lib/`, `worker.mjs`, and `scripts/update_holidays.mjs`.
 *   International Support: Active for Qatar, UAE, Saudi Arabia, Canada, and all 50 U.S. states using automated data refreshes.
+*   North America holiday accuracy: Canada and U.S. locations exclude non-holiday observances, religious-only observances, optional/restricted holidays, half-days, and non-national regional/public-service dates at both dataset refresh time and browser runtime, and Tallyfy shifted observed dates are applied cleanly.
 *   Security hardening: Share/localStorage plan payloads now validate real calendar dates and integer allowance/year values before reaching optimizer or export paths.
 *   UI hardening: Dynamic share-button copied states preserve text-only accessible names, compact allowance fields avoid clipping three-digit values, and the custom-holiday panel is constrained to the main page width.
 *   Tests: `npm test` runs unit tests across application logic, worker configuration, dataset building, security headers, and XSS prevention.
@@ -48,7 +49,7 @@ npm install
 npm test
 ```
 
-Both npm and pnpm lockfiles are maintained. Keep the Miniflare Undici overrides in `package.json` and `pnpm-workspace.yaml` aligned when updating dependencies.
+Both npm (`package-lock.json`) and pnpm (`pnpm-lock.yaml`) lockfiles are maintained in sync.
 
 Production dependency audit:
 
@@ -89,7 +90,7 @@ The application uses a simple but effective algorithm to find the best leave com
 
 ## Holiday Data Refresh
 
-The Cloudflare Worker schedules a weekly refresh to rebuild the dataset-backed holiday catalog from Calendarific and Tallyfy. Canada and the Gulf countries use country-level data, while each U.S. state combines a calculated federal-holiday baseline with provider data and a state-specific Calendarific overlay. The calculated baseline is also applied in the browser, keeping future U.S. years usable when the live or cached dataset contains a successful but empty provider response. The latest dataset is stored in KV and served directly from KV, and the browser keeps a cached copy as a fallback if the network request fails.
+The Cloudflare Worker schedules a weekly refresh to rebuild the dataset-backed holiday catalog from Calendarific and Tallyfy. Persian Gulf countries request national and religious holidays, while Canada (`type=national`) and U.S. locations (`type=national` baseline plus `type=local` state overlays) filter out non-holiday observances, religious-only observances, optional/restricted holidays, half-days, and non-national regional/public-service entries so only actual public holidays affect leave planning. Each U.S. state combines the calculated federal-holiday baseline with filtered provider data and state-specific public holidays. The same filtering and calculated U.S. federal baseline also run in the browser, keeping cached or legacy KV datasets accurate immediately. The latest dataset is stored in KV and served directly from KV, and the browser keeps a cached copy as a fallback if the network request fails.
 
 Calendarific requests run with bounded concurrency and retry HTTP 429 responses with backoff. Each build records request success metrics. If fewer than 90% of the expected Calendarific requests succeed, scheduled and manual publication fail without writing KV, leaving the last-good dataset in place.
 
