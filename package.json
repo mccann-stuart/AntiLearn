@@ -24,6 +24,6 @@
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "jsdom": "^31.3.0",
-    "wrangler": "^4.176.2"
+    "wrangler": "^4.177.0"
   }
 }
