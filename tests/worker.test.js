@@ -270,6 +270,7 @@ describe('Cloudflare Worker Logic', () => {
         const envWithSecrets = {
             ...env,
             CALENDARIFIC_API_KEY: 'secret-key-123',
+            HOLIDAY_REFRESH_TOKEN: 'test-refresh-token',
             HOLIDAY_DATA: {
                 get: jest.fn().mockResolvedValue(null),
                 put: jest.fn()
@@ -282,9 +283,7 @@ describe('Cloudflare Worker Logic', () => {
         const request = new Request('https://example.com/api/refresh-holidays', {
             method: 'POST',
             headers: {
-                'Origin': 'https://example.com',
-                'Sec-Fetch-Site': 'same-origin',
-                'X-Holiday-Refresh': 'full-cron'
+                'Authorization': 'Bearer test-refresh-token'
             }
         });
 

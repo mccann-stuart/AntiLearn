@@ -9,8 +9,7 @@ const IMAGE_EXTENSIONS_REGEX = /\.(ico|png|jpg|jpeg|svg|webp)$/;
 const JSON_EXTENSIONS_REGEX = /\.json$/;
 const HOLIDAY_DATA_KEY = 'holidays';
 const MANUAL_REFRESH_PATH = '/api/refresh-holidays';
-const MANUAL_REFRESH_HEADER = 'X-Holiday-Refresh';
-const MANUAL_REFRESH_HEADER_VALUE = 'full-cron';
+const MANUAL_REFRESH_TOKEN_KEY = 'HOLIDAY_REFRESH_TOKEN';
 const MANUAL_REFRESH_LOCK_KEY = 'holiday-refresh-manual-lock';
 const MANUAL_REFRESH_COOLDOWN_SECONDS = 600;
 const MAX_FETCH_ATTEMPTS = 3;
@@ -36,19 +35,17 @@ function getCacheControl(pathname) {
     return null;
 }
 
-function applySecurityHeaders(response, pathname) {
-    const newHeaders = new Headers(response.headers);
-
-    // Security Headers
-    newHeaders.set('X-Content-Type-Options', 'nosniff');
-    newHeaders.set('X-Frame-Options', 'DENY');
-    newHeaders.set('X-XSS-Protection', '1; mode=block');
-    newHeaders.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
-    newHeaders.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    newHeaders.set('Permissions-Policy', 'accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), display-capture=()');
-
-    // Content Security Policy
-    newHeaders.set('Content-Security-Policy',
+// Cloudflare serves files in public/ without running this Worker, so the page and
+// its scripts get these headers from public/_headers instead. Keep the two in step:
+// tests/static_headers.test.js fails if they differ.
+const SECURITY_HEADERS = Object.freeze({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'X-XSS-Protection': '1; mode=block',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), display-capture=()',
+    'Content-Security-Policy':
         "default-src 'self'; " +
         "style-src 'self' https://fonts.googleapis.com; " +
         "font-src https://fonts.gstatic.com; " +
@@ -60,7 +57,14 @@ function applySecurityHeaders(response, pathname) {
         "form-action 'self'; " +
         "frame-ancestors 'none'; " +
         "upgrade-insecure-requests;"
-    );
+});
+
+function applySecurityHeaders(response, pathname) {
+    const newHeaders = new Headers(response.headers);
+
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+        newHeaders.set(name, value);
+    }
 
     if (response.status >= 400) {
         newHeaders.set('Cache-Control', 'no-store');
@@ -117,19 +121,23 @@ function jsonResponse(payload, status, headers = {}) {
     });
 }
 
-function isAllowedManualRefreshRequest(request, url) {
-    // The marker forces a CORS preflight for cross-site scripts. This is a CSRF
-    // and accidental-use guard for the hidden shortcut, not user authentication.
-    const origin = request.headers.get('Origin');
-    const fetchSite = request.headers.get('Sec-Fetch-Site');
-    const refreshHeader = request.headers.get(MANUAL_REFRESH_HEADER);
-
-    return origin === url.origin &&
-        (!fetchSite || fetchSite === 'same-origin') &&
-        refreshHeader === MANUAL_REFRESH_HEADER_VALUE;
+function getBearerToken(request) {
+    const header = request.headers.get('Authorization') || '';
+    const match = /^Bearer\s+(.+)$/i.exec(header);
+    return match ? match[1].trim() : '';
 }
 
-async function handleManualHolidayRefreshRequest(request, url, env, ctx) {
+// Compares every character so the time taken does not reveal how much of a guess matched.
+function timingSafeEqual(a, b) {
+    let difference = a.length ^ b.length;
+    const length = Math.max(a.length, b.length);
+    for (let i = 0; i < length; i += 1) {
+        difference |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+    }
+    return difference === 0;
+}
+
+async function handleManualHolidayRefreshRequest(request, env, ctx) {
     if (request.method !== 'POST') {
         return new Response('Method Not Allowed', {
             status: 405,
@@ -141,8 +149,23 @@ async function handleManualHolidayRefreshRequest(request, url, env, ctx) {
         });
     }
 
-    if (!isAllowedManualRefreshRequest(request, url)) {
-        return jsonResponse({ error: 'Manual holiday refresh request rejected.' }, 403);
+    // A refresh makes hundreds of Calendarific requests, so only the holder of the
+    // HOLIDAY_REFRESH_TOKEN secret may start one. Without that secret the route is off.
+    const expectedToken = await resolveSecretBinding(
+        env ? env[MANUAL_REFRESH_TOKEN_KEY] : null,
+        MANUAL_REFRESH_TOKEN_KEY
+    );
+    if (!expectedToken) {
+        return jsonResponse({ error: 'Manual holiday refresh is not configured.' }, 503);
+    }
+
+    const providedToken = getBearerToken(request);
+    if (!providedToken || !timingSafeEqual(providedToken, expectedToken)) {
+        return jsonResponse(
+            { error: 'Manual holiday refresh request rejected.' },
+            401,
+            { 'WWW-Authenticate': 'Bearer' }
+        );
     }
 
     if (!env.HOLIDAY_DATA || !ctx || typeof ctx.waitUntil !== 'function') {
@@ -172,7 +195,7 @@ async function handleManualHolidayRefreshRequest(request, url, env, ctx) {
 async function handleRequest(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === MANUAL_REFRESH_PATH) {
-        return handleManualHolidayRefreshRequest(request, url, env, ctx);
+        return handleManualHolidayRefreshRequest(request, env, ctx);
     }
 
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -314,7 +337,7 @@ function runHolidayRefresh(env, triggerName) {
     });
 }
 
-export { fetchJson, resolveSecretBinding };
+export { SECURITY_HEADERS, fetchJson, resolveSecretBinding };
 
 export default {
     async fetch(request, env, ctx) {

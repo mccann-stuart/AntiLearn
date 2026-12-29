@@ -87,33 +87,58 @@ describe('Cloudflare Worker Method Restriction', () => {
         expect(response.headers.get('Allow')).toBe('POST');
     });
 
-    test('should reject a manual cron trigger without same-origin browser headers', async () => {
-        const request = createRequest(
-            'https://example.com/api/refresh-holidays',
-            'POST',
-            { 'X-Holiday-Refresh': 'full-cron' }
-        );
-        const ctx = { waitUntil: jest.fn() };
-
-        const response = await worker.fetch(request, env, ctx);
-
-        expect(response.status).toBe(403);
-        expect(response.headers.get('Cache-Control')).toBe('no-store');
-        expect(ctx.waitUntil).not.toHaveBeenCalled();
-    });
-
-    test('should rate-limit a repeated manual cron trigger', async () => {
-        env.HOLIDAY_DATA.get.mockResolvedValue(JSON.stringify({
-            triggeredAt: '2026-07-22T18:00:00.000Z'
-        }));
+    test('should keep the manual cron trigger off until a refresh token is configured', async () => {
+        // Headers a browser on the same site would send must not be enough on their own.
         const request = createRequest(
             'https://example.com/api/refresh-holidays',
             'POST',
             {
                 'Origin': 'https://example.com',
                 'Sec-Fetch-Site': 'same-origin',
-                'X-Holiday-Refresh': 'full-cron'
+                'X-Holiday-Refresh': 'full-cron',
+                'Authorization': 'Bearer anything'
             }
+        );
+        const ctx = { waitUntil: jest.fn() };
+
+        const response = await worker.fetch(request, env, ctx);
+
+        expect(response.status).toBe(503);
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+        expect(env.HOLIDAY_DATA.get).not.toHaveBeenCalled();
+        expect(ctx.waitUntil).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['no Authorization header', {}],
+        ['the wrong token', { 'Authorization': 'Bearer not-the-token' }],
+        ['a token that only starts the same', { 'Authorization': 'Bearer test-refresh' }],
+        ['a non-Bearer scheme', { 'Authorization': 'Basic test-refresh-token' }]
+    ])('should reject a manual cron trigger with %s', async (_label, headers) => {
+        env.HOLIDAY_REFRESH_TOKEN = 'test-refresh-token';
+        env.HOLIDAY_DATA.put = jest.fn();
+        const request = createRequest('https://example.com/api/refresh-holidays', 'POST', headers);
+        const ctx = { waitUntil: jest.fn() };
+
+        const response = await worker.fetch(request, env, ctx);
+
+        expect(response.status).toBe(401);
+        expect(response.headers.get('WWW-Authenticate')).toBe('Bearer');
+        expect(response.headers.get('Cache-Control')).toBe('no-store');
+        expect(env.HOLIDAY_DATA.get).not.toHaveBeenCalled();
+        expect(env.HOLIDAY_DATA.put).not.toHaveBeenCalled();
+        expect(ctx.waitUntil).not.toHaveBeenCalled();
+    });
+
+    test('should rate-limit a repeated manual cron trigger', async () => {
+        env.HOLIDAY_REFRESH_TOKEN = 'test-refresh-token';
+        env.HOLIDAY_DATA.get.mockResolvedValue(JSON.stringify({
+            triggeredAt: '2026-07-22T18:00:00.000Z'
+        }));
+        const request = createRequest(
+            'https://example.com/api/refresh-holidays',
+            'POST',
+            { 'Authorization': 'Bearer test-refresh-token' }
         );
         const ctx = { waitUntil: jest.fn() };
 
