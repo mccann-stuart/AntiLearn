@@ -628,17 +628,19 @@ describe('Smart Insights', () => {
         expect(insight.efficiency).toBeGreaterThan(1);
     });
 
-    test('heatmap efficiency updates when a neighboring day is booked', () => {
+    test('heatmap insight updates when a neighboring day is booked', () => {
         setTestState(2023, REGIONS.ENGLAND_WALES, [], []);
         const target = new Date(2023, 1, 10); // Fri Feb 10 2023
         const baseInsight = getDayInsight(target);
-        expect(baseInsight).not.toBeNull();
+        // Fri + Sat + Sun
+        expect(baseInsight).toEqual({ efficiency: 3, totalDaysOff: 3, bridge: false });
 
         setTestState(2023, REGIONS.ENGLAND_WALES, [], ['2023-02-09']); // Thu Feb 9 2023
         const updatedInsight = getDayInsight(target);
-        expect(updatedInsight).not.toBeNull();
-        expect(updatedInsight.efficiency).not.toBe(baseInsight.efficiency);
-        expect(updatedInsight.efficiency).toBeGreaterThan(baseInsight.efficiency);
+        // The break grows to Thu-Sun and Friday now sits between two days off, but it
+        // still adds the same three days: Thursday was already time off, so it does not
+        // make Friday more valuable.
+        expect(updatedInsight).toEqual({ efficiency: 3, totalDaysOff: 4, bridge: true });
     });
 
     test('getYearComparison provides comparative data', () => {

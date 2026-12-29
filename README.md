@@ -26,7 +26,7 @@ A simple web application to help you find the most efficient way to use your ann
 *   Security hardening: Share/localStorage plan payloads now validate real calendar dates and integer allowance/year values before reaching optimizer or export paths.
 *   UI hardening: Dynamic share-button copied states preserve text-only accessible names, compact allowance fields avoid clipping three-digit values, and the custom-holiday panel is constrained to the main page width.
 *   Tests: `npm test` runs unit tests across application logic, worker configuration, dataset building, security headers, and XSS prevention.
-*   Deployment uses `worker.mjs` to add security headers and caching on Cloudflare, and to refresh holiday data weekly.
+*   Deployment uses `worker.mjs` to serve holiday data from KV, refresh it weekly, and add security headers and caching to its own responses. Static files in `public/` get the same security headers from `public/_headers`.
 
 ## Getting Started
 
@@ -75,7 +75,7 @@ pnpm exec wrangler deploy
 2.  **Select a Year**: Choose the year you want to plan for from the dropdown menu.
 3.  **Choose a Location**: Pick the country/region to load its holiday calendar.
 4.  **Pick Weekend Pattern**: Select Sat/Sun or Fri/Sat as your weekend.
-5.  **View Recommendations**: The "Top 3 Smartest Breaks" section will automatically display the most efficient leave blocks.
+5.  **View Recommendations**: The "Top 3 Smartest Breaks" section shows the three breaks in your plan that give the most days off per day of leave, in date order.
 6.  **Customize Your Plan**: Click on any workday in the calendar to manually book or unbook a leave day.
 7.  **Reset to Optimal**: Click the "Reset Plan" button to revert to the optimal plan at any time.
 
@@ -87,6 +87,10 @@ The application uses a simple but effective algorithm to find the best leave com
 2.  **Candidate Generation**: It iterates through every workday of the year and calculates the potential time off for various leave durations (e.g., taking 3, 4, 5 days off).
 3.  **Efficiency Scoring**: Each potential leave block is scored based on its efficiency (total days off / leave days used).
 4.  **Combination Finding**: The algorithm then searches for a balanced annual combination of non-overlapping leave blocks that fit within the selected year, prioritising full allowance use before maximising total time off.
+
+The calendar heatmap rates each free workday by the days off that booking it would add to your plan: the day itself plus any neighbouring weekend or holiday that is not already part of a booked break. A day you have already booked shows the efficiency of the break it belongs to.
+
+A plan is saved in the browser for the year it was made for. If you open the app after that year has ended, it builds a new plan for the current year with your saved allowance, location, weekend pattern, and custom holidays.
 
 ## Holiday Data Refresh
 
@@ -108,11 +112,26 @@ If a refresh reports HTTP 401 or 429 failures, confirm the configured secret and
 
 For local dev, prefer adding `calendarific=...` to `.dev.vars` (and keep it out of git).
 
+### Triggering a refresh by hand
+
+`POST /api/refresh-holidays` starts the same full refresh as the weekly schedule. A refresh makes several hundred Calendarific requests, so the route is switched off until you give the Worker a token, and it only accepts requests that present that token:
+
+```bash
+pnpm exec wrangler secret put HOLIDAY_REFRESH_TOKEN
+```
+
+```bash
+curl -X POST -H "Authorization: Bearer $HOLIDAY_REFRESH_TOKEN" https://your-domain.example/api/refresh-holidays
+```
+
+Use a long random value for the token. The route answers `202` when a refresh starts, `401` for a missing or wrong token, `429` if a refresh was started in the last ten minutes, and `503` while no token is configured. The app itself has no refresh shortcut.
+
 ## Security Notes
 
 *   Shared plan URLs are base64url-encoded JSON. The decoder rejects oversized payloads, unsupported locations/weekend presets, non-integer allowances/years, and impossible dates such as `2025-02-29`.
 *   Custom holiday names are rendered with `textContent`, not HTML, and holiday dates must be real `YYYY-MM-DD` calendar dates.
-*   Worker responses receive CSP, frame-denial, referrer-policy, permissions-policy, HSTS, and no-store caching on error responses.
+*   Every response carries CSP, frame-denial, referrer-policy, permissions-policy, and HSTS headers. Cloudflare serves the files in `public/` without running the Worker, so those headers are declared twice: in `public/_headers` for static files and in `SECURITY_HEADERS` in `worker.mjs` for the Worker's own responses. `tests/static_headers.test.js` fails if the two drift apart. Worker error responses are also sent with `Cache-Control: no-store`.
+*   The manual holiday refresh route requires a bearer token held in the `HOLIDAY_REFRESH_TOKEN` Worker secret. Keep it out of the repository and out of client code.
 *   Calendarific secrets must stay in Cloudflare Secrets Store or local ignored env files. Logs should not include full outbound URLs or raw secret-binding exception messages.
 
 ## Future Roadmap

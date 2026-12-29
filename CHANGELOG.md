@@ -4,6 +4,12 @@
 
 ### Highlights
 
+- Static files now ship with the security headers: added `public/_headers`, because Cloudflare serves files in `public/` without running the Worker, so the Worker's CSP, HSTS, and frame-denial headers were not reaching the page, scripts, or styles. A test keeps `public/_headers` and the Worker's `SECURITY_HEADERS` identical.
+- Fixed saved plans going stale: changing the year, location, weekend pattern, or allowance, adding or removing a custom holiday, and pressing Reset Plan all saved the old bookings before the new plan had been computed, so a reload restored the previous plan.
+- Fixed the new-year rollover: a plan saved for an earlier year is replaced by a plan for the current year instead of being counted as "Days Used" on a calendar that could not show it, and bookings from any other year are dropped from a restored plan.
+- "Top 3 Smartest Breaks" now shows the three most efficient breaks in the plan (days off per day of leave) instead of the three earliest.
+- Reworked the heatmap rating: a free workday is rated by the days off that booking it would add, so days next to an existing break are no longer over-rated, and a booked day shows the efficiency of its break. `getDayInsight().efficiency` changes meaning accordingly; `totalDaysOff` and `bridge` are unchanged.
+- `POST /api/refresh-holidays` now requires a bearer token from the new `HOLIDAY_REFRESH_TOKEN` Worker secret and is disabled until that secret is set. The previous check relied on request headers that any client can send. Removed the Ctrl+D refresh shortcut from the app, which also overrode the browser's bookmark shortcut on Windows and Linux.
 - Fixed Canadian and American non-holiday public dates (religious observances, civic/local observances, optional/restricted holidays, half-days, and non-national Canadian regional/public-service entries) impacting leave planning, both during Calendarific/Tallyfy dataset builds and at browser runtime for cached datasets.
 - Applied Tallyfy `observed_date` shifts accurately for observed weekday holidays and kept cross-year observances out of mismatched year buckets.
 - Deduplicated shared date validation, location definitions, U.S. federal holiday calculation, and public-holiday filtering into `public/holiday_shared.js`, deduplicated internal helpers in `public/app.js`, consolidated `CALENDARIFIC_ENV_KEYS`, and extracted shared Worker Fetch API test polyfills.

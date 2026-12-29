@@ -565,7 +565,6 @@ function clearState() {
 // --- HOLIDAY DATASET ---
 
 const HOLIDAY_DATA_URL = '/data/holidays.json';
-const HOLIDAY_REFRESH_URL = '/api/refresh-holidays';
 const holidayDataWarnings = new Set();
 
 /**
@@ -592,41 +591,6 @@ async function fetchHolidayDatasetFromServer() {
     }
 
     return data;
-}
-
-/**
- * Starts the Worker's full scheduled holiday refresh pipeline.
- */
-async function triggerHolidayRefreshCron() {
-    if (typeof fetch !== 'function') {
-        throw new Error('The Fetch API is unavailable');
-    }
-
-    const response = await fetch(HOLIDAY_REFRESH_URL, {
-        method: 'POST',
-        headers: {
-            'X-Holiday-Refresh': 'full-cron'
-        }
-    });
-
-    let result = null;
-    try {
-        result = await response.json();
-    } catch (e) {
-        result = null;
-    }
-
-    if (!response.ok) {
-        const error = new Error(
-            result && result.error
-                ? result.error
-                : `POST "${HOLIDAY_REFRESH_URL}" failed with HTTP ${response.status}`
-        );
-        error.status = response.status;
-        throw error;
-    }
-
-    return result;
 }
 
 /**
@@ -685,35 +649,6 @@ async function loadHolidayDataset(force = false) {
     })();
 
     return holidayDatasetPromise;
-}
-
-/**
- * Secret manual refresh command for the server-backed holiday dataset.
- */
-function handleHolidayDatasetRefreshShortcut(event) {
-    const isRefreshShortcut = event &&
-        typeof event.key === 'string' &&
-        event.key.toLowerCase() === 'd' &&
-        event.ctrlKey &&
-        !event.altKey &&
-        !event.metaKey &&
-        !event.shiftKey &&
-        !event.repeat;
-
-    if (!isRefreshShortcut) return;
-
-    event.preventDefault();
-    showToast('Starting full holiday refresh…', 'info');
-    void triggerHolidayRefreshCron().then(() => {
-        showToast('Full holiday refresh triggered. The cron job is running.', 'success');
-    }).catch((error) => {
-        if (error && error.status === 429) {
-            showToast('Holiday refresh is already running or was triggered recently.', 'info');
-        } else {
-            showToast('Full holiday refresh could not be started. Please try again.', 'error');
-        }
-        console.error(`Failed to trigger full holiday refresh via "${HOLIDAY_REFRESH_URL}":`, error);
-    });
 }
 
 /**
@@ -1423,52 +1358,44 @@ function isDayOff(date, bookedSet = null) {
 }
 
 /**
- * Computes the potential efficiency and bridge status for booking a single day of leave.
- * Results are cached per date/region/custom-holiday state.
+ * Describes what a day of leave is worth on a given workday.
+ * - Not booked: `efficiency` is the number of days off that booking it would add to the
+ *   plan: the day itself plus any neighbouring weekend/holiday run that is not already
+ *   part of a booked break. Joining a break that is already booked adds nothing new.
+ * - Booked: `efficiency` is that of the break it belongs to (days off per leave day).
+ * `totalDaysOff` is the length of the continuous break in both cases, and `bridge` is
+ * true when the days on both sides are already off.
+ * Results are cached per day until bookings, location, weekend or holidays change.
  */
 function getDayInsight(date, dateStr = null) {
     if (getDayType(date, dateStr) !== 'workday') return null;
 
     const year = date.getFullYear();
+    ensureDayTypeCache(year);
     const cache = dayTypeCache.get(year);
 
-    if (cache) {
-        let yearCache = dayInsightCache.get(year);
-        if (!yearCache) {
-            yearCache = new Array(cache.types.length);
-            dayInsightCache.set(year, yearCache);
-        }
-
-        let idx;
-        if (dateStr && dateStr.length === 10) {
-            idx = getDayOfYearIndex(dateStr, year);
-        } else {
-            const diff = date.getTime() - cache.startTs;
-            // Use Math.round to handle potential DST shifts (usually 1 hour)
-            idx = Math.round(diff / (1000 * 60 * 60 * 24));
-        }
-
-        if (idx >= 0 && idx < cache.types.length) {
-            if (yearCache[idx] === undefined) {
-                ensureBookedDaysIndices(year);
-                yearCache[idx] = calculateInsightByIndex(idx, year);
-            }
-            return yearCache[idx];
-        }
+    let yearCache = dayInsightCache.get(year);
+    if (!yearCache) {
+        yearCache = new Array(cache.types.length);
+        dayInsightCache.set(year, yearCache);
     }
 
-    // Fallback if dayTypeCache is not ready or out of bounds (rare but possible across year boundaries)
-    // We don't bother caching this as it's not the hot path.
-    const result = calculateContinuousLeave(date, 1, bookedDates);
-    const prev = addDays(date, -1);
-    const next = addDays(date, 1);
-    const bridge = isDayOff(prev, bookedDates) && isDayOff(next, bookedDates);
+    let idx;
+    if (dateStr && dateStr.length === 10) {
+        idx = getDayOfYearIndex(dateStr, year);
+    } else {
+        const diff = date.getTime() - cache.startTs;
+        // Use Math.round to handle potential DST shifts (usually 1 hour)
+        idx = Math.round(diff / (1000 * 60 * 60 * 24));
+    }
 
-    return {
-        efficiency: result ? result.efficiency : 1,
-        totalDaysOff: result ? result.totalDaysOff : 1,
-        bridge: bridge
-    };
+    if (idx < 0 || idx >= cache.types.length) return null;
+
+    if (yearCache[idx] === undefined) {
+        ensureBookedDaysIndices(year);
+        yearCache[idx] = calculateInsightByIndex(idx, year);
+    }
+    return yearCache[idx];
 }
 
 /**
@@ -1538,63 +1465,58 @@ function isOffByIndex(idx, isOffArray, year) {
 }
 
 /**
- * Optimized calculation for single-day insight using integer indices.
- * Assumes ensureDayTypeCache and ensureBookedDaysIndices have been called.
+ * Computes the insight for one workday using integer day-of-year indices.
+ * Assumes ensureDayTypeCache and ensureBookedDaysIndices have been called for `year`.
  */
-function calculateInsightByIndex(startIdx, year) {
+function calculateInsightByIndex(dayIdx, year) {
     const cache = dayTypeCache.get(year);
     const types = cache ? cache.types : [];
     const daysCount = types.length;
+    const inYear = (idx) => idx >= 0 && idx < daysCount;
 
-    // Helper to check if a day is off (holiday, weekend, or booked)
-    // Uses bookedDaysIndices for O(1) lookup within the year
-    const isOff = (idx) => {
-        // Boundary check
-        if (idx < 0 || idx >= daysCount) {
-             // Fallback to Date logic for boundary
-            // Bolt Optimization: Pass offset directly to Date constructor
-            const date = new Date(year, 0, 1 + idx);
-             return isDayOff(date, bookedDates);
-        }
+    // Days outside the year fall back to Date logic so a break can run across New Year.
+    const isBooked = (idx) => (inYear(idx)
+        ? bookedDaysIndices[idx] === 1
+        : bookedDates.has(toLocalISOString(new Date(year, 0, 1 + idx))));
+    const isOff = (idx) => (inYear(idx)
+        ? types[idx] !== 'workday' || bookedDaysIndices[idx] === 1
+        : isDayOff(new Date(year, 0, 1 + idx), bookedDates));
 
-        // Within bounds
-        return types[idx] !== 'workday' || bookedDaysIndices[idx] === 1;
-    };
-
-    let currentIdx = startIdx;
-
-    // Skip already off days to find first bookable day
-    // (Matches calculateContinuousLeave logic)
-    while (isOff(currentIdx)) {
-        currentIdx++;
-    }
-
-    // Book the day (conceptually)
-    // currentIdx is now the booked day.
-
-    // Expand backwards
-    let start = currentIdx;
+    // Walk outwards through the off days on each side, counting booked leave on the way.
+    let start = dayIdx;
+    let leaveBefore = 0;
     while (isOff(start - 1)) {
         start--;
+        if (isBooked(start)) leaveBefore++;
     }
 
-    // Expand forwards
-    let end = currentIdx;
+    let end = dayIdx;
+    let leaveAfter = 0;
     while (isOff(end + 1)) {
         end++;
+        if (isBooked(end)) leaveAfter++;
     }
 
-    const totalDaysOff = end - start + 1;
+    const daysBefore = dayIdx - start;
+    const daysAfter = end - dayIdx;
+    const totalDaysOff = daysBefore + 1 + daysAfter;
 
-    // Bridge check:
-    // Original logic: bridge = isDayOff(prev) && isDayOff(next)
-    // where prev/next are immediately adjacent to the QUERY date (startIdx).
-    const bridge = isOff(startIdx - 1) && isOff(startIdx + 1);
+    let efficiency;
+    if (isBooked(dayIdx)) {
+        // Already in the plan: report the break it belongs to, as the recommendation cards do.
+        efficiency = totalDaysOff / (leaveBefore + 1 + leaveAfter);
+    } else {
+        // Not booked: count only the days off this one leave day would add. A neighbouring
+        // run that already contains booked leave is time off the plan already has.
+        efficiency = 1 +
+            (leaveBefore === 0 ? daysBefore : 0) +
+            (leaveAfter === 0 ? daysAfter : 0);
+    }
 
     return {
-        efficiency: totalDaysOff, // leaveDaysUsed is 1
-        totalDaysOff: totalDaysOff,
-        bridge: bridge
+        efficiency,
+        totalDaysOff,
+        bridge: daysBefore > 0 && daysAfter > 0
     };
 }
 
@@ -2212,8 +2134,6 @@ function renderLocationSelectOptions() {
  * Initializes the application, sets up event listeners, and performs the initial render.
  */
 function init() {
-    document.addEventListener('keydown', handleHolidayDatasetRefreshShortcut);
-
     // Load saved state if available
     const savedState = loadState();
     let shouldRestoreFromSaved = false;
@@ -2313,8 +2233,7 @@ function init() {
                 customDateInput.max = `${currentYear}-12-31`;
             }
             invalidateInsightCaches();
-            resetToOptimal();
-            saveState();
+            resetToOptimal(true);
         });
     }
 
@@ -2347,8 +2266,7 @@ function init() {
             invalidateInsightCaches();
             renderCustomHolidays();
             renderHolidayDataStatus();
-            resetToOptimal();
-            saveState();
+            resetToOptimal(true);
         });
     }
 
@@ -2361,8 +2279,7 @@ function init() {
                 currentWeekendPattern = value;
                 weekendByLocation[currentRegion] = currentWeekendPattern;
                 invalidateInsightCaches();
-                resetToOptimal();
-                saveState();
+                resetToOptimal(true);
             }
         });
     }
@@ -2375,8 +2292,7 @@ function init() {
             if (val > 0 && val <= 365) {
                 currentAllowance = val;
                 invalidateInsightCaches();
-                resetToOptimal();
-                saveState();
+                resetToOptimal(true);
             } else {
                 e.target.value = currentAllowance;
                 showToast('Allowance must be between 1 and 365 days.', 'error');
@@ -2387,8 +2303,7 @@ function init() {
     const resetBtn = document.getElementById('reset-btn');
     if (resetBtn) {
         resetBtn.addEventListener('click', () => {
-            resetToOptimal();
-            saveState();
+            resetToOptimal(true);
         });
     }
 
@@ -2418,11 +2333,29 @@ function init() {
         loadHolidayDataset();
     }
 
-    // If we have saved booked dates, restore and render; otherwise compute optimal
+    // A plan belongs to one year. Bookings restored from storage or a shared link can be
+    // for a different year (the year has rolled over since they were saved, or the saved
+    // state is stale); left in place they count as days used without appearing on the calendar.
+    let replacesStalePlan = false;
+    let droppedOtherYearBookings = false;
     if (shouldRestoreFromSaved) {
+        const yearPrefix = `${currentYear}-`;
+        const bookingsThisYear = Array.from(bookedDates).filter((dateStr) => dateStr.startsWith(yearPrefix));
+        if (bookingsThisYear.length === 0) {
+            shouldRestoreFromSaved = false;
+            replacesStalePlan = true;
+        } else if (bookingsThisYear.length !== bookedDates.size) {
+            bookedDates = new Set(bookingsThisYear);
+            droppedOtherYearBookings = true;
+        }
+    }
+
+    // If we have saved booked dates for this year, restore and render; otherwise compute optimal
+    if (shouldRestoreFromSaved) {
+        if (droppedOtherYearBookings) saveState();
         updateUI();
     } else {
-        resetToOptimal();
+        resetToOptimal(replacesStalePlan);
     }
 
     renderCustomHolidays();
@@ -2461,8 +2394,7 @@ function addCustomHoliday() {
             renderCustomHolidays();
             clearHolidaysCache(); // Reset cache to include new holiday
             invalidateInsightCaches();
-            resetToOptimal();
-            saveState();
+            resetToOptimal(true);
             dateInput.value = '';
             nameInput.value = '';
             showToast(`Added custom holiday: ${nameVal}`, 'success');
@@ -2484,8 +2416,7 @@ function removeCustomHoliday(dateStr) {
     renderCustomHolidays();
     clearHolidaysCache();
     invalidateInsightCaches();
-    resetToOptimal();
-    saveState();
+    resetToOptimal(true);
     if (holidayToRemove) {
         showToast(`Removed custom holiday: ${holidayToRemove.name}`, 'info');
     }
@@ -2571,8 +2502,11 @@ function hideLoading() {
 
 /**
  * Resets the current plan to the optimal plan and updates the UI.
+ * The new bookings only exist once the plan has been computed, so callers that
+ * want them remembered pass `persist` rather than calling saveState() themselves.
+ * @param {boolean} [persist=false] Save the state once the new plan is in place.
  */
-async function resetToOptimal() {
+async function resetToOptimal(persist = false) {
     showLoading();
     if (isDatasetLocation(currentRegion) && !holidayDataset) {
         await loadHolidayDataset();
@@ -2587,6 +2521,7 @@ async function resetToOptimal() {
                 });
             });
             invalidateInsightCaches();
+            if (persist) saveState();
             updateUI();
         } finally {
             hideLoading();
@@ -2777,16 +2712,34 @@ function formatDate(date) {
 }
 
 /**
+ * Picks the breaks to recommend: the most efficient ones (days off per leave day),
+ * with the longer break winning a tie. They are returned in calendar order for display.
+ * Does not modify `blocks`, which is the cached result of analyzeCurrentPlan().
+ * @param {Array<{startDate: Date, leaveDays: number, totalDays: number}>} blocks
+ * @param {number} [limit=3] How many breaks to return.
+ * @returns {Array<Object>} The chosen blocks, earliest first.
+ */
+function selectTopBreaks(blocks, limit = 3) {
+    const efficiencyOf = (block) => (block.leaveDays > 0 ? block.totalDays / block.leaveDays : 0);
+    return blocks
+        .slice()
+        .sort((a, b) =>
+            (efficiencyOf(b) - efficiencyOf(a)) ||
+            (b.totalDays - a.totalDays) ||
+            (a.startDate - b.startDate)
+        )
+        .slice(0, limit)
+        .sort((a, b) => a.startDate - b.startDate);
+}
+
+/**
  * Renders the top 3 recommendation cards based on the current plan.
  */
 function renderRecommendations() {
     const container = document.getElementById('recommendations');
     container.textContent = '';
 
-    // Bolt Optimization: Spread into new array to prevent sorting from mutating the cache
-    const blocks = [...analyzeCurrentPlan()];
-    blocks.sort((a, b) => a.startDate - b.startDate);
-    const top3 = blocks.slice(0, 3);
+    const top3 = selectTopBreaks(analyzeCurrentPlan());
 
     if (top3.length === 0) {
         const emptyContainer = document.createElement('div');
@@ -3299,7 +3252,7 @@ if (typeof module !== 'undefined' && module.exports) {
         toggleDateBooking,
         handleDayClick,
         handleDayKeyDown,
-        handleHolidayDatasetRefreshShortcut,
+        selectTopBreaks,
         generateAllCandidates,
         selectTopCandidates,
         findBestCombination
